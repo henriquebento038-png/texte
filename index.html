@@ -1,0 +1,212 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Medições de Campo</title>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+
+<style>
+body { font-family: Arial; background:#f4f6f9; margin:10px; }
+h2 { text-align:center; }
+
+.cabecalho, .rodape {
+    background:white;
+    padding:10px;
+    border-radius:8px;
+    margin-bottom:10px;
+}
+
+.linha { display:flex; gap:10px; margin-bottom:5px; }
+input { width:100%; padding:4px; }
+
+table { width:100%; border-collapse:collapse; background:white; font-size:12px; }
+th, td { border:1px solid #ccc; padding:4px; text-align:center; }
+th { background:#007bff; color:white; }
+
+button {
+    width:100%; padding:10px; margin-top:5px;
+    border:none; color:white; border-radius:5px;
+}
+
+.calc { background:#28a745; }
+.pdf { background:#dc3545; }
+
+canvas { border:1px solid black; }
+
+.totais {
+    display:flex;
+    justify-content:space-between;
+    font-weight:bold;
+}
+</style>
+</head>
+
+<body>
+
+<h2>📋 Medições de Campo</h2>
+
+<!-- CABEÇALHO -->
+<div class="cabecalho">
+    <div class="linha">
+        <input placeholder="Rodovia">
+        <input placeholder="Trecho">
+    </div>
+    <div class="linha">
+        <input placeholder="Empresa">
+        <input type="date">
+    </div>
+</div>
+
+<!-- TABELA -->
+<table>
+<thead>
+<tr>
+<th>Nº</th>
+<th>Estaca Inicial</th>
+<th>Estaca Final</th>
+<th>Lado</th>
+<th>Comp</th>
+<th>Larg</th>
+<th>Esp</th>
+<th>Total</th>
+<th>OBS</th>
+</tr>
+</thead>
+<tbody id="tbody"></tbody>
+</table>
+
+<button class="calc" onclick="calcular()">Calcular</button>
+<button class="pdf" onclick="gerarPDF()">Exportar PDF</button>
+
+<!-- RODAPÉ -->
+<div class="rodape">
+    <div class="totais">
+        <span>Volume Total:</span>
+        <span id="volumeTotal"></span>
+    </div>
+
+    <p>Assinatura:</p>
+    <canvas id="assinatura" width="300" height="100"></canvas>
+    <button onclick="limpar()">Limpar</button>
+</div>
+
+<div id="qrcode" style="display:none;"></div>
+
+<script>
+// CRIAR 30 LINHAS
+let tbody = document.getElementById("tbody");
+
+for(let i=1;i<=30;i++){
+    tbody.innerHTML += `
+    <tr>
+    <td>${i}</td>
+    <td><input></td>
+    <td><input readonly></td>
+    <td><input></td>
+    <td><input type="number"></td>
+    <td><input type="number"></td>
+    <td><input type="number"></td>
+    <td class="total"></td>
+    <td><input></td>
+    </tr>`;
+}
+
+// CALCULO
+function calcular(){
+    let rows = document.querySelectorAll("tbody tr");
+    let soma=0;
+
+    rows.forEach(r=>{
+        let ei=parseFloat(r.cells[1].children[0].value);
+        let c=parseFloat(r.cells[4].children[0].value);
+        let l=parseFloat(r.cells[5].children[0].value);
+        let e=parseFloat(r.cells[6].children[0].value);
+
+        if(!isNaN(ei)&&!isNaN(c))
+            r.cells[2].children[0].value=(ei+c).toFixed(2);
+        else r.cells[2].children[0].value="";
+
+        if(!isNaN(c)&&!isNaN(l)&&!isNaN(e)){
+            let t=c*l*e;
+            r.querySelector(".total").innerText=t.toFixed(2);
+            soma+=t;
+        } else r.querySelector(".total").innerText="";
+    });
+
+    document.getElementById("volumeTotal").innerText=soma.toFixed(2)+" m³";
+}
+
+// ASSINATURA
+let canvas=document.getElementById("assinatura");
+let ctx=canvas.getContext("2d");
+let desenhando=false;
+
+canvas.onmousedown=()=>desenhando=true;
+canvas.onmouseup=()=>desenhando=false;
+canvas.onmousemove=e=>{
+    if(!desenhando)return;
+    ctx.lineWidth=2;
+    ctx.lineTo(e.offsetX,e.offsetY);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(e.offsetX,e.offsetY);
+};
+
+function limpar(){ ctx.clearRect(0,0,300,100); }
+
+// PDF
+function gerarPDF(){
+    const { jsPDF } = window.jspdf;
+    let doc=new jsPDF('landscape');
+
+    let data=new Date().toLocaleString();
+    doc.text("Medições de Campo",10,10);
+
+    let rows=document.querySelectorAll("tbody tr");
+    let y=20, soma=0;
+
+    rows.forEach((r,i)=>{
+        let linha=[
+            i+1,
+            r.cells[1].children[0].value,
+            r.cells[2].children[0].value,
+            r.cells[3].children[0].value,
+            r.cells[4].children[0].value,
+            r.cells[5].children[0].value,
+            r.cells[6].children[0].value,
+            r.cells[7].innerText
+        ];
+
+        let t=parseFloat(r.cells[7].innerText);
+        if(!isNaN(t)) soma+=t;
+
+        doc.text(linha.join(" | "),10,y);
+        y+=5;
+    });
+
+    doc.text("Volume Total: "+soma.toFixed(2)+" m³",10,y+10);
+    doc.text("Data: "+data,10,y+15);
+
+    // QR
+    let qrDiv=document.getElementById("qrcode");
+    qrDiv.innerHTML="";
+    new QRCode(qrDiv,{text:"Volume:"+soma,width:100,height:100});
+    let qrCanvas=qrDiv.querySelector("canvas");
+    if(qrCanvas){
+        let img=qrCanvas.toDataURL("image/png");
+        doc.addImage(img,"PNG",250,140,30,30);
+    }
+
+    // assinatura
+    let img=canvas.toDataURL("image/png");
+    doc.addImage(img,"PNG",200,120,60,20);
+
+    doc.save("medicoes_"+data.replace(/[/: ]/g,"_")+".pdf");
+}
+</script>
+
+</body>
+</html>
